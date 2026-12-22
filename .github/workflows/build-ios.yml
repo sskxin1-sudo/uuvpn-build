@@ -1,0 +1,41 @@
+name: UUVPN iOS build
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout private source
+        env:
+          PAT: ${{ secrets.UUVPN_PAT }}
+        run: |
+          git clone --depth 1 --branch uuvpn-import "https://x-access-token:${PAT}@github.com/sskxin1-sudo/uuvpn-app.git" app
+          cd app && git submodule update --init --recursive --depth 1
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+      - name: Prepare
+        working-directory: app
+        run: |
+          flutter pub get
+          dart run slang
+          dart run build_runner build
+          mkdir -p ios/Frameworks
+          curl -fL --retry 5 --retry-delay 5 -o /tmp/ios.tar.gz https://github.com/hiddify/hiddify-core/releases/download/v6.1.1/hiddify-lib-ios.tar.gz
+          tar xzf /tmp/ios.tar.gz -C ios/Frameworks
+          cd ios && pod install --repo-update || pod install
+      - name: Build iOS (no codesign)
+        working-directory: app
+        run: flutter build ios --release --no-codesign --target lib/main_prod.dart
+      - name: Package IPA
+        working-directory: app
+        run: |
+          mkdir -p /tmp/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app /tmp/ipa/Payload/
+          cd /tmp/ipa && zip -r -q /tmp/uuvpn-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uuvpn-ios-ipa
+          path: /tmp/uuvpn-unsigned.ipa
+          if-no-files-found: error
