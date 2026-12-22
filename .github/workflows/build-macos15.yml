@@ -1,0 +1,34 @@
+name: UUVPN macOS build
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Checkout private source
+        env:
+          PAT: ${{ secrets.UUVPN_PAT }}
+        run: |
+          git clone --depth 1 --branch uuvpn-import "https://x-access-token:${PAT}@github.com/sskxin1-sudo/uuvpn-app.git" app
+          cd app && git submodule update --init --recursive --depth 1
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+      - name: Prepare
+        working-directory: app
+        run: |
+          flutter pub get
+          dart run slang
+          dart run build_runner build
+          mkdir -p hiddify-core/bin macos/Frameworks
+          curl -fL --retry 5 --retry-delay 5 -o /tmp/mac.tar.gz https://github.com/hiddify/hiddify-core/releases/download/v6.1.1/hiddify-lib-macos.tar.gz
+          tar xzf /tmp/mac.tar.gz -C hiddify-core/bin/
+      - name: Build macOS
+        working-directory: app
+        run: flutter build macos --release --target lib/main_prod.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uuvpn-macos
+          path: app/build/macos/Build/Products/Release/*.app
+          if-no-files-found: error
